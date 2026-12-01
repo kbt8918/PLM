@@ -153,13 +153,16 @@
     dashExpandedRoadmaps: [], // MTRM-MAIN 통합 로드맵 미니 간트에서 아코디언으로 펼쳐진 로드맵명 목록
     // ---- SCR-006 mTRM(통합로드맵) 간트 ----
     rmScale: 'quarter', // 분기/월 축 전환
-    rmFilterStatus: '', // 진행상태 필터 셀렉트 값(메인 대시보드 KPI 카드 클릭 시 미리 세팅됨)
+    rmFilterStatus: '', // 로드맵 관리 상태값(메인 대시보드 KPI 카드 클릭 시 세팅) — 2026-12-01부터 차트 필터와 별개(소스 동일, 차트에 영향 없음)
+    rmPhase: '', // 진행상태 필터(''=전체, P1~P4): 상세과제 현재 단계 기준(2026-12-01)
+    rmUpdSel: '', // 헤더 업데이트일자 select 값
+    rmUpdHistOpen: false, // mTRM 업데이트 이력 팝업(업데이트일자 선택 시)
     rmVer: 1, // 0 = 이전 버전(Ver.0), 1 = 현재 버전
     rmVerModal: null, // 버전 비교 팝업: { from, to, viewOnly }
     rmShowMtrm: true, // mTRM 로드맵 바 표시 체크박스
     rmShowTask: true, // 기술과제 바 표시 체크박스
     rmDetailOpen: false, // "상세검색" 패널(적용공장/담당팀/버전) 펼침 여부
-    rmFrom: 2025, rmTo: 2030, // 기간(연도) 입력창 값 — 입력만으로는 차트에 적용되지 않음
+    rmFrom: 2025, rmTo: 2030, // 기간(연도) 드롭다운 값 — 선택만으로는 차트에 적용되지 않음
     rmAppFrom: 2025, rmAppTo: 2030, // "조회" 버튼으로 적용된 기간(차트 기준)
     rmHover: null, // 로드맵 바 hover 요약 팝오버: { li, bi, style }
     rmLinks: [], // 로드맵 간 SVG 연결선 좌표(measureRmLinks()가 DOM 실측 후 채움)
@@ -331,24 +334,17 @@
       if (!root) { if ((state.rmLinks || []).length) { state.rmLinks = []; } return; }
       var base = root.getBoundingClientRect();
       var links = [];
-      RM_LANES.forEach(function (lane, li) {
-        lane.bars.forEach(function (b, bi) {
-          if (!b.linkFromNode) return;
-          var from = root.querySelector('[data-rm-node="' + b.linkFromNode + '"]');
-          var to = root.querySelector('[data-rm-node="' + li + '-' + bi + '"]');
-          if (!from || !to) return;
-          var fr = (from.parentElement.parentElement || from).getBoundingClientRect();
-          var tr = (to.parentElement.parentElement || to).getBoundingClientRect();
-          var f = from.getBoundingClientRect(), t = to.getBoundingClientRect();
-          var x1 = fr.left - base.left - 2, y1 = f.top + f.height / 2 - base.top;
-          var x2 = tr.left - base.left - 2, y2 = t.top + t.height / 2 - base.top;
-          var gx = Math.min(x1, x2) - 14;
-          var r = function (v) { return Math.round(v * 10) / 10; };
-          links.push({
-            d: 'M ' + r(x1) + ' ' + r(y1) + ' H ' + r(gx) + ' V ' + r(y2) + ' H ' + r(x2 - 6),
-            head: 'M ' + r(x2) + ' ' + r(y2) + ' L ' + r(x2 - 7) + ' ' + r(y2 - 4) + ' L ' + r(x2 - 7) + ' ' + r(y2 + 4) + ' Z',
-          });
-        });
+      // 연결 쌍(같은 분과·로드맵끼리)과 경로 계산은 순수 함수(PNDES.rmLayout.linkPairs/linkPath), 여기서는 DOM 실측만
+      var RMLx = window.PNDES.rmLayout;
+      var rel = function (rc) { return { left: rc.left - base.left, right: rc.right - base.left, top: rc.top - base.top, height: rc.height }; };
+      RMLx.linkPairs(RM_LANES).forEach(function (pair) {
+        var from = root.querySelector('[data-rm-node="' + pair.from + '"]');
+        var to = root.querySelector('[data-rm-node="' + pair.to + '"]');
+        if (!from || !to) return;
+        var fCell = (from.parentElement.parentElement || from).getBoundingClientRect();
+        var tCell = (to.parentElement.parentElement || to).getBoundingClientRect();
+        var lk = RMLx.linkPath(pair, rel(from.getBoundingClientRect()), rel(to.getBoundingClientRect()), rel(fCell), rel(tCell));
+        links.push({ d: lk.d, head: lk.head });
       });
       var key = JSON.stringify(links);
       if (key !== state._rmLinkKey) {
@@ -1290,6 +1286,9 @@
         case 'rm-back-current':
           setState({ rmVer: 1 });
           break;
+        case 'rm-close-upd-hist':
+          if ($el.is('button') || e.target === this) setState({ rmUpdHistOpen: false });
+          break;
         case 'rm-close-ver-modal':
           // 닫기 버튼이거나 배경 자체를 클릭했을 때만 닫는다. 위임 핸들러는 버블링 경로의 오버레이에서도 실행되므로
           // e.target으로 실제 클릭 지점을 확인해야 팝업 안쪽 클릭에 닫히지 않는다
@@ -1639,8 +1638,13 @@
       setState({ weekSel: $(this).val() });
     });
 
-    $(document).on('change', '[data-action="rm-filter-status"]', function () {
-      setState({ rmFilterStatus: $(this).val() });
+    // SCR-006 진행상태(P1~P4) 필터: 선택 즉시 적용(소스 동일)
+    $(document).on('change', '[data-action="rm-filter-phase"]', function () {
+      setState({ rmPhase: $(this).val(), rmHover: null });
+    });
+    // SCR-006 업데이트일자 select: 값 선택 시 mTRM 업데이트 이력 팝업
+    $(document).on('change', '[data-action="rm-upd-select"]', function () {
+      setState({ rmUpdSel: $(this).val(), rmUpdHistOpen: true });
     });
 
     // SCR-006 기간(연도) 입력: 입력값만 보관하고 재렌더하지 않는다(조회 버튼을 눌러야 차트에 적용)
@@ -1913,6 +1917,10 @@
 
     $(document).on('mouseenter', '[data-action="rm-bar-enter"]', function () {
       clearTimeout(rmHoverTimer);
+      // 같은 막대에 다시 들어온 경우(재렌더로 막대 DOM이 교체되면 브라우저가 mouseenter를 또 발생시킴)는 무시 —
+      // 무시하지 않으면 hover 중 재렌더가 무한 반복되어 팝업 안 과제를 클릭할 수 없다(2026-12-01 수정)
+      var curH = state.rmHover;
+      if (curH && curH.li === Number($(this).data('lane')) && curH.bi === Number($(this).data('bar'))) return;
       var rect = this.getBoundingClientRect();
       var W = 520, vw = global.innerWidth, vh = global.innerHeight;
       var left = Math.min(Math.max(8, rect.left), vw - W - 8);

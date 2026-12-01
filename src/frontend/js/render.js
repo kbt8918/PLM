@@ -858,18 +858,26 @@
   var RM_PHASE_TITLE = { P1: 'P1 · 계획 시작·완료일정 등록', P2: 'P2 · 실적(계획) 시작일정 등록', P3: 'P3 · 실적(완료) 일정 등록', P4: 'P4 · 양산 적용 계획 체크' };
   var RM_TIP_PHASE_NAME = { P1: '계획 일정 등록', P2: '실적(계획) 시작일정 등록', P3: '실적(완료) 등록', P4: '양산 적용 체크' };
 
-  function rmDiamondHtml(label, done, title) {
-    var cls = done ? 'rm-ms rm-ms-done' : 'rm-ms rm-ms-trail';
-    return '<span class="' + cls + '" title="' + esc(title) + '"><span class="rm-ms-diamond"></span><span class="rm-ms-label">' + esc(label) + '</span></span>';
+  // 배지 상태: 'done'(초록) | 'late'(노랑, 보고일 미등록) | 'todo'(흰색) — RML.phaseState
+  var RM_MS_CLS = { done: 'rm-ms rm-ms-done', late: 'rm-ms rm-ms-late', todo: 'rm-ms rm-ms-trail' };
+  var RM_MS_SUFFIX = { done: '', late: ' (미등록·지연)', todo: ' (예정)' };
+  function rmDiamondHtml(label, st, title) {
+    return '<span class="' + RM_MS_CLS[st] + '" title="' + esc(title) + '"><span class="rm-ms-diamond"></span><span class="rm-ms-label">' + esc(label) + '</span></span>';
+  }
+  function rmPhaseDiamond(b, p) {
+    var st = RML.phaseState(b, p);
+    return rmDiamondHtml(p, st, (RM_PHASE_TITLE[p] || p) + RM_MS_SUFFIX[st]);
   }
 
   // 상세과제 막대 마우스 오버 — 계획일정/완료일정/등록일 + P1~P4 진행상태 표(v3.dc.html taskTip/tipPhases)
   // 목업 단계: P2 시작일 = 막대 시작월, P3 완료일 = 막대 종료일(실 연동 시 P2/P3 일자 필드로 교체)
+  // 배지 색은 배지 상태(초록/노랑/흰색), 값 글자색은 등록 여부 기준(소스 동일)
   function renderRmTaskTip(b) {
     var d = RML.barDates(b);
     var done = RML.donePhases(b);
     var phasesHtml = RML.phaseSeq(b).map(function (p) {
       var ok = done.indexOf(p) !== -1;
+      var st = RML.phaseState(b, p);
       var val = {
         P1: d.periodLabel,
         P2: ok ? '시작일 ' + d.startYm + '-01' : '미등록',
@@ -877,7 +885,7 @@
         P4: ok ? '양산 적용 확인' : '체크 대기',
       }[p];
       return '<div class="rm-ttip-phase">' +
-        '<span class="rm-ttip-badge' + (ok ? ' is-done' : '') + '">' + p + '</span>' +
+        '<span class="rm-ttip-badge' + (st === 'done' ? ' is-done' : st === 'late' ? ' is-late' : '') + '">' + p + '</span>' +
         '<span class="rm-ttip-phase-name">' + esc(RM_TIP_PHASE_NAME[p]) + '</span>' +
         '<span class="rm-ttip-phase-val' + (ok ? ' is-done' : '') + '">' + esc(val) + '</span>' +
       '</div>';
@@ -901,33 +909,35 @@
     var bar = lane.bars[barIdx];
     var b = rmResolveBar(bar, state.rmVer === 0);
     var isRoadmap = b.kind === 'roadmap';
-    var show = isRoadmap ? (state.rmShowMtrm !== false) : (state.rmShowTask !== false);
+    // 2026-12-01 노출 규칙: 상세과제는 같은 분과 로드맵에 연계된 것만 + 진행상태(현재 단계) 필터
+    var show = isRoadmap
+      ? (state.rmShowMtrm !== false)
+      : (state.rmShowTask !== false && RML.isLinkedTask(lane, bar) && RML.passesPhaseFilter(bar, state.rmPhase || ''));
     if (!show) return '';
     var pos = RML.placeInRange(b, range);
     if (!pos.visible) return '';
 
     var compact = !isRoadmap && RML.isCompact(lane.bars, barIdx);
-    var done = RML.donePhases(b);
-    var pending = RML.pendingPhases(b);
+    var left = RML.leftPhases(bar);
+    var right = RML.rightPhases(bar);
     var nodeId = laneIdx + '-' + barIdx;
     var barCls = 'rm-bar ' + (isRoadmap ? 'rm-bar-roadmap' : 'rm-bar-task') + (b._changed ? ' rm-bar-changed' : '');
-    var linkArrowHtml = (bar.linkFrom && isRoadmap) ? '<span class="rm-link-arrow" title="연관 로드맵">&#8627;</span>' : '';
+    var barStyle = isRoadmap ? '' : ' style="background:' + RML.taskBarColor(bar) + '"';
 
-    // 완료 단계: 막대 왼쪽에 순서대로(아래 줄 표시일 때는 생략)
-    var headHtml = (!isRoadmap && !compact) ? done.map(function (m) { return rmDiamondHtml(m, true, RM_PHASE_TITLE[m] || m); }).join('') : '';
-    // 남은 단계: 막대 오른쪽 끝에 연결선 + 흰 마름모
-    var trailHtml = (!isRoadmap && !compact && pending.length)
-      ? '<div class="rm-trail" style="width:' + (pending.length * 44) + 'px">' +
+    // 막대 왼쪽 배지: P1(+ 등록/지연 P2)
+    var headHtml = (!isRoadmap && !compact) ? left.map(function (p) { return rmPhaseDiamond(bar, p); }).join('') : '';
+    // 막대 오른쪽 배지: 나머지 단계(P3·P4 항상 오른쪽)를 연결선과 함께
+    var trailHtml = (!isRoadmap && !compact && right.length)
+      ? '<div class="rm-trail" style="width:' + (right.length * 44) + 'px">' +
           '<div class="rm-trail-line"></div>' +
-          pending.map(function (m) { return rmDiamondHtml(m, false, (RM_PHASE_TITLE[m] || m) + ' (예정)') + '<span class="rm-trail-conn"></span>'; }).join('') +
+          right.map(function (p) { return rmPhaseDiamond(bar, p) + '<span class="rm-trail-conn"></span>'; }).join('') +
         '</div>'
       : '';
-    // 기간 1분기 이하 또는 뒤따르는 과제와 겹침: 단계를 막대 바로 아래 줄에 P1-P2-P3(-P4) 순으로
+    // 기간 1분기 이하 또는 뒤따르는 과제와 겹침: 배지를 막대 바로 아래 줄에 P1-P2-P3(-P4) 순으로
     var compactHtml = compact
       ? '<div class="rm-compact-phases" title="기간 1분기 이하: 단계를 막대 아래에 표시">' +
           RML.phaseSeq(b).map(function (p, pi) {
-            var ok = done.indexOf(p) !== -1;
-            return (pi ? '<span class="rm-compact-conn"></span>' : '') + rmDiamondHtml(p, ok, (RM_PHASE_TITLE[p] || p) + (ok ? '' : ' (예정)'));
+            return (pi ? '<span class="rm-compact-conn"></span>' : '') + rmPhaseDiamond(bar, p);
           }).join('') +
         '</div>'
       : '';
@@ -938,10 +948,10 @@
 
     return (
       '<div class="rm-bar-cell' + (isRoadmap ? '' : ' rm-bar-cell-task') + '" style="grid-column:' + pos.colStart + ' / span ' + pos.colSpan + ';grid-row:' + rowNo + '"' + hoverAttrs + '>' +
-        titleAbove + linkArrowHtml +
+        titleAbove +
         '<div class="rm-bar-line">' +
           headHtml +
-          '<div class="' + barCls + '"' + clickAttrs + ' data-rm-node="' + nodeId + '">' + (isRoadmap ? esc(b.label) : '') + '</div>' +
+          '<div class="' + barCls + '"' + barStyle + clickAttrs + ' data-rm-node="' + nodeId + '">' + (isRoadmap ? esc(b.label) : '') + '</div>' +
           trailHtml +
         '</div>' +
         compactHtml +
@@ -951,6 +961,7 @@
   }
 
   function renderRmLane(lane, laneIdx, range, cells, state) {
+    if (!RML.isMappedLane(lane)) return ''; // 분과 없는 로드맵·상세과제는 노출하지 않음(2026-12-01)
     var rows = RML.assignRows(lane.bars);
     var barsHtml = lane.bars.map(function (bar, barIdx) {
       return renderRmLaneBar(lane, laneIdx, barIdx, rows[barIdx], range, state);
@@ -961,9 +972,7 @@
     }).join('');
     return (
       '<div class="rm-lane">' +
-        '<div class="rm-lane-label' + (lane.unmapped ? ' is-unmapped' : '') + '"><span>' + esc(lane.label) + '</span>' +
-          (lane.unmapped ? '<span class="rm-lane-label-sub">연계 분과 없음</span>' : '') +
-        '</div>' +
+        '<div class="rm-lane-label"><span>' + esc(lane.label) + '</span></div>' +
         '<div class="rm-lane-track">' +
           '<div class="rm-lane-gridlines" style="width:' + (range.N / RML.TOTAL_MONTHS * 100) + '%;grid-template-columns:repeat(' + cells.length + ',minmax(0,1fr))">' + gridlinesHtml + '</div>' +
           '<div class="rm-lane-bars">' + barsHtml + '</div>' +
@@ -981,13 +990,14 @@
     if (!bar) return '';
     var showPrev = state.rmVer === 0;
     var b = rmResolveBar(bar, showPrev);
-    var tasks = bar.tasks || [];
+    // 2026-12-01: 차트에 막대가 있는 연계과제만 집계, 단계는 막대의 현재 진행 단계(RML.hoverTasks)
+    var tasks = RML.hoverTasks(lane, bar);
     var phases = ['P1', 'P2', 'P3', 'P4'].map(function (p) {
-      var count = tasks.filter(function (t) { return t[1] === p; }).length;
+      var count = tasks.filter(function (t) { return t.phase === p; }).length;
       return '<span class="rm-tip-phase ' + RM_PHASE_CLS[p] + '">' + p + ' ' + count + '</span>';
     }).join('');
-    var taskRows = tasks.map(function (t, i) {
-      var name = t[0], phase = t[1], status = t[2], s0 = t[3], sp = t[4], who = t[5];
+    var taskRows = tasks.map(function (t) {
+      var i = t.idx, name = t.name, phase = t.phase, status = t.status, s0 = t.start, sp = t.span, who = t.who;
       var left = Math.max(0, (s0 - b.start) / b.span);
       var w = Math.min(1 - left, sp / b.span);
       var statusCls = RM_STATUS_CLS[status] || 'badge badge-neutral';
@@ -1211,18 +1221,23 @@
           '<div><div class="section-title" style="margin-bottom:2px">통합 로드맵</div>' +
           '<div class="screen-subtitle" style="margin-bottom:0">분과별 중장기 자동화 로드맵 · mTRM/기술과제 매핑 간트</div></div>' +
           '<div class="rm-head-badges">' +
-            '<span class="rm-pill"><span class="rm-pill-label">업데이트일자</span><span class="rm-pill-value">2021-10-19 15:30:25</span></span>' +
+            // 업데이트일자: 기본 select, 값 선택 시 mTRM 업데이트 이력 팝업(2026-12-01, v3.dc.html rmUpdSelOptions)
+            '<span class="rm-pill"><span class="rm-pill-label">업데이트일자</span><span class="rm-pill-select-wrap"><select class="rm-pill-select rm-upd-select" data-action="rm-upd-select">' +
+              RM.updateDates.map(function (o) { return '<option value="' + esc(o[0]) + '"' + ((state.rmUpdSel || RM.updateDates[0][0]) === o[0] ? ' selected' : '') + '>' + esc(o[1]) + '</option>'; }).join('') +
+            '</select></span></span>' +
             '<span class="rm-pill"><span class="rm-pill-label">버전</span><select class="rm-pill-select" data-action="rm-set-ver"><option value="1"' + (ver === 1 ? ' selected' : '') + '>Ver. 1 (현재)</option><option value="0"' + (ver === 0 ? ' selected' : '') + '>Ver. 0 (2021-07-02)</option></select></span>' +
           '</div>' +
         '</div>' +
         verBanner +
         '<section class="rm-filter-bar">' +
           '<div class="rm-fgroup"><span class="rm-flabel">분과</span><span class="rm-fcontrol"><select class="rm-fselect"><option value="">전체</option><option value="물류">물류</option><option value="차체">차체</option><option value="지게차">지게차</option></select></span></div>' +
-          '<div class="rm-fgroup"><span class="rm-flabel">진행상태</span><span class="rm-fcontrol"><select class="rm-fselect" data-action="rm-filter-status"><option value="">전체</option>' + ['진행중', '계획', '반려', '보류'].map(function (st) { return '<option' + (state.rmFilterStatus === st ? ' selected' : '') + '>' + st + '</option>'; }).join('') + '</select></span></div>' +
+          // 진행상태: 전체/P1~P4 — 상세과제의 현재 단계로 필터(선택 즉시 적용, 소스 동일). 로드맵 관리 목록 상태값(rmFilterStatus)과 별개
+          '<div class="rm-fgroup"><span class="rm-flabel">진행상태</span><span class="rm-fcontrol"><select class="rm-fselect" data-action="rm-filter-phase"><option value="">전체</option>' + ['P1', 'P2', 'P3', 'P4'].map(function (p) { return '<option value="' + p + '"' + (state.rmPhase === p ? ' selected' : '') + '>' + p + '</option>'; }).join('') + '</select></span></div>' +
+          // 기간: 연도 드롭다운 2개(2025년~2030년), 조회 버튼을 눌러야 적용
           '<div class="rm-fgroup"><span class="rm-flabel">기간</span><div class="rm-fcontrol rm-year-range">' +
-            '<input type="number" min="2025" max="2030" class="rm-year-input" data-action="rm-year-from" value="' + esc(state.rmFrom != null ? state.rmFrom : 2025) + '" />' +
+            rmYearSelectHtml('rm-year-from', state.rmFrom != null ? state.rmFrom : 2025) +
             '<span>~</span>' +
-            '<input type="number" min="2025" max="2030" class="rm-year-input" data-action="rm-year-to" value="' + esc(state.rmTo != null ? state.rmTo : 2030) + '" />' +
+            rmYearSelectHtml('rm-year-to', state.rmTo != null ? state.rmTo : 2030) +
           '</div></div>' +
           '<div class="rm-fchecks">' +
             '<label class="rm-checkbox"><input type="checkbox" data-action="rm-toggle-mtrm"' + (state.rmShowMtrm !== false ? ' checked' : '') + ' />mTRM</label>' +
@@ -1235,14 +1250,8 @@
           detailPanel +
         '</section>' +
 
+        // 범례 줄 삭제(2026-12-01) — 분기/월 토글만 우측에 유지
         '<div class="rm-legend-row">' +
-          '<div class="rm-legend">' +
-            '<span class="rm-legend-item"><span class="rm-legend-swatch rm-legend-roadmap"></span>mTRM 로드맵</span>' +
-            '<span class="rm-legend-item"><span class="rm-legend-swatch rm-legend-task"></span>상세과제 기간</span>' +
-            '<span class="rm-legend-item"><span class="rm-legend-diamond is-done"></span>완료 단계</span>' +
-            '<span class="rm-legend-item"><span class="rm-legend-diamond"></span>예정 단계</span>' +
-            '<span class="rm-legend-item"><span class="rm-legend-today-line"></span>오늘</span>' +
-          '</div>' +
           '<div class="rm-scale-tabs">' + scaleTabs + '</div>' +
         '</div>' +
 
@@ -1269,8 +1278,19 @@
         '</section>' +
 
         hoverPanel + taskModal + verModal +
+        (state.rmUpdHistOpen ? renderMmUpdHistModal('rm-close-upd-hist') : '') +
       '</div>'
     );
+  }
+
+  // 기간 연도 드롭다운(2025년~2030년) — v3.dc.html 기간 select
+  function rmYearSelectHtml(action, value) {
+    var v = String(value).slice(0, 4);
+    var opts = [];
+    for (var y = RML.BASE_YEAR; y <= RML.MAX_YEAR; y++) {
+      opts.push('<option value="' + y + '"' + (String(y) === v ? ' selected' : '') + '>' + y + '년</option>');
+    }
+    return '<select class="rm-year-select" data-action="' + action + '">' + opts.join('') + '</select>';
   }
 
   // ---------- SCR-007 상세과제 로드맵 관리 ----------
@@ -3466,9 +3486,11 @@
     return (r.status === '완료' || r.status === '확정') ? r.dept + ' mTRM 협의체' : '';
   }
 
-  // v3 신규: mTRM 업데이트 이력 팝업 (기존 "버전관리" 버튼이 이 팝업을 연다).
+  // v3 신규: mTRM 업데이트 이력 팝업 (기존 "버전관리" 버튼이 이 팝업을 연다). SCR-006 업데이트일자 select에서도 재사용(2026-12-01).
   // 근거: design-import/생기포털 v3.dc.html updHistOpen 블록 / updHistRows.
-  function renderMmUpdHistModal() {
+  function renderMmUpdHistModal(closeAction) {
+    // closeAction: 닫기 액션(SCR-012 기본 mm-close-modal, SCR-006 통합 로드맵은 rm-close-upd-hist)
+    var ca = closeAction || 'mm-close-modal';
     var rows = MM.updHistRows.map(function (u) {
       // v3: 구분 "취소"는 빨간 굵은 글씨로 표시한다.
       var kindCls = 'mm-nowrap' + (u.kind === '취소' ? ' mm-updhist-cancel' : '');
@@ -3477,12 +3499,12 @@
         '<td class="mm-nowrap">' + esc(u.date) + '</td><td>' + esc(u.ver) + '</td></tr>';
     }).join('');
     return (
-      '<div class="rm-modal-overlay" data-action="mm-close-modal">' +
+      '<div class="rm-modal-overlay" data-action="' + ca + '">' +
         '<div class="rm-modal-box mm-updhist-modal">' +
           '<div class="rm-modal-header-navy"><h3>mTRM 업데이트 이력</h3>' +
-            '<button type="button" class="rm-modal-close" data-action="mm-close-modal"><i class="fas fa-times"></i></button></div>' +
+            '<button type="button" class="rm-modal-close" data-action="' + ca + '"><i class="fas fa-times"></i></button></div>' +
           '<div class="rm-modal-body">' +
-            '<div class="mm-updhist-actions"><button type="button" class="btn-navy tpa-btn-sm" data-action="mm-close-modal">닫기</button></div>' +
+            '<div class="mm-updhist-actions"><button type="button" class="btn-navy tpa-btn-sm" data-action="' + ca + '">닫기</button></div>' +
             '<div class="mm-scroll"><table class="tpa-table mm-table mm-updhist-table"><thead>' +
               '<tr><th style="width:56px">No</th><th style="width:80px">구분</th><th style="width:96px">분과</th>' +
                 '<th>mTRM</th><th>mTRM 협의체 링크</th><th style="width:112px">일자</th><th style="width:80px">버전</th></tr>' +

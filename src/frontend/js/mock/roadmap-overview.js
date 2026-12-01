@@ -1,16 +1,32 @@
 /*
  * SCR-006 mTRM(통합로드맵) 간트차트 mock 데이터
- * 근거: design-import/생기포털 v3.dc.html RM_YEARS/RM_QUARTERS/RM_LANES (2026-11-24 갱신본, 데이터 원문 그대로 이식).
- * 축: 2025-01 ~ 2030-12 (6년 = 72개월). 위치 계산은 js/roadmap-layout.js(월 컬럼 기준 순수 함수) 참고.
+ * 근거: design-import/생기포털 v3.dc.html RM_YEARS/RM_QUARTERS/RM_LANES (2026-12-01 갱신본, 데이터 원문 그대로 이식).
+ * 축: 2025-01 ~ 2030-12 (6년 = 72개월). 위치/배지/연계선 계산은 js/roadmap-layout.js(순수 함수) 참고.
+ *
+ * [mock 필드]
  * start/span: 분기 인덱스(1 = '25.1Q, 1-based). m: { start, span } 이 있으면 월 단위(1 = 2025-01)가 우선.
- * row: 같은 값이면 같은 줄에 배치(겹치지 않는 과제/로드맵을 옆으로 나열). 없으면 막대마다 한 줄.
- * bar.kind: 'roadmap'(mTRM 로드맵, 청록) | 'task'(상세과제, 초록 단일색).
- * bar.milestones: 완료 단계(없으면 P1만 완료). bar.p4: true 인 과제만 P4 단계를 표시.
- * bar.color / bar.trail: 원본 데이터에 남아 있으나 2026-11-24 기준 렌더에 사용하지 않음(색 고정, 예정 단계는 milestones/p4로 계산).
- * bar.prev: 이전 버전(Ver.0)의 start/span — 있으면 "변경된 바"로 취급(점선 외곽선 + 버전 비교 팝업 대상).
- * bar.linkFrom / linkFromNode: 다른 바에서 이 바로 이어지는 SVG 화살표 연결. linkFromNode는 '레인인덱스-막대인덱스'.
- * lane.unmapped: 분과 매핑이 없는 상세과제 행("분과 미매핑 / 연계 분과 없음").
- * 실 연동 시 API 응답(계획 시작/종료일, P2 실적계획 시작일, P3 완료일, P4 대상/확인 여부)으로 교체됩니다.
+ * row: 같은 값이면 같은 줄에 배치. 없으면 막대마다 한 줄.
+ * kind: 'roadmap'(mTRM 로드맵, 청록) | 'task'(상세과제).
+ * milestones: 등록된 단계(없으면 P1만). p4: true 인 과제만 P4 배지 표시.
+ * color: '#e8a33d' = 보고일에 실적 미등록(지연, 노랑 막대). 그 외 값은 초록 막대.
+ * prev: 이전 버전(Ver.0)의 start/span — 있으면 "변경된 바"(점선 외곽선 + 버전 비교 팝업 대상).
+ * linkFromNode: 부모 로드맵 노드 id('레인인덱스-막대인덱스') 문자열 또는 배열. 같은 분과(레인) 안의 부모만 유효.
+ * tasks: 로드맵에 연계된 상세과제 [과제명, 단계, 상태, 시작분기, 기간, 담당]. 이 목록에 이름이 있는 상세과제만 차트에 노출.
+ * trail / linkFrom / 분과 미매핑 행: 2026-12-01 기준 사용하지 않음.
+ *
+ * [API 매핑 제안 — 실 연동 시 교체, 컬럼명은 데이터베이스설계서(#12)에서 확정]
+ * | mock                      | API 필드                                  | 비고                                    |
+ * | lane.label                | divisionId, divisionName                  | 분과 없는 로드맵/과제는 서버에서 제외   |
+ * | start/span, m             | planStartYm, planEndYm (YYYY-MM)          | P1 계획 일정 = 막대 기간                |
+ * | row                       | (없음) 클라이언트 줄 배치                 | 필요 시 displayOrder                    |
+ * | milestones 'P2'           | p2ActStartDt (실적(계획) 시작일)          | 값이 있으면 P2 등록                     |
+ * | milestones 'P3'           | p3ActEndDt (실적(완료)일)                 | 값이 있으면 P3 등록                     |
+ * | p4                        | p4TargetYn, p4CheckYn                     | 대상 여부 / 양산 적용 확인 여부          |
+ * | color '#e8a33d'           | p2ReportDt, p3ReportDt (계획/완료 보고일) | 보고일 경과 + 실적 미등록이면 노랑      |
+ * | linkFromNode              | parentRoadmapIds: string[]                | 같은 분과 검증은 서버                   |
+ * | roadmap.tasks             | linkedTaskIds: string[] (또는 매핑 테이블) | 상태/담당은 과제 레코드에서             |
+ * | prev                      | prevPlanStartYm, prevPlanEndYm            | 버전 스냅샷 비교                        |
+ * | (툴팁) 설명/등록일        | description, regDt                        |                                         |
  */
 (function (global) {
   'use strict';
@@ -25,7 +41,7 @@
           tasks: [['AGV 경로 최적화', 'P4', '완료', 2, 4, '정*류'], ['자동창고 입출고 연동', 'P3', '확정', 3, 4, '김*수']] },
         { kind: 'task', label: 'AGV 경로 최적화', row: 'r1', start: 2, span: 4, color: '#22a559', milestones: ['P1', 'P2', 'P3'], p4: true },
         { kind: 'task', label: '자동창고 입출고 연동', row: 'r2', start: 3, span: 4, color: '#22a559', milestones: ['P1', 'P2', 'P3'] },
-        { kind: 'roadmap', label: '로드맵 제목02', row: 'r0', start: 8, span: 5, prev: { start: 9, span: 4 }, mtrm: '물류 mTRM → 신규 mTRM', status: '진행중', owner: '정물류 책임',
+        { kind: 'roadmap', label: '로드맵 제목02', row: 'r0', start: 8, span: 5, linkFromNode: '0-0', prev: { start: 9, span: 4 }, mtrm: '물류 mTRM → 신규 mTRM', status: '진행중', owner: '정물류 책임',
           tasks: [
             ['무인지게차 자율주행 경로 최적화', 'P2', '결재중', 8, 3, '정*류'],
             ['AMR 부품 공급 자동화', 'P1', '작성중', 9, 4, '박*호'],
@@ -46,8 +62,6 @@
         { kind: 'task', label: '상세과제명#', row: 't2', start: 3, span: 6, color: '#22a559', milestones: ['P1', 'P2', 'P3'] },
         { kind: 'task', label: '상세과제명# (27년 4Q 시작)', row: 't2', start: 12, span: 4, color: '#e8a33d', milestones: ['P1'] },
       { kind: 'task', label: '1개월 과제 (2027-01)', start: 9, span: 1, m: { start: 25, span: 1 }, color: '#22a559', milestones: ['P1', 'P2', 'P3'] },
-        { kind: 'task', label: '연계과제 A (선행)', start: 3, span: 3, color: '#22a559', row: 'seq', milestones: ['P1', 'P2'], trail: { span: 2, marks: ['P3', 'P4'] } },
-        { kind: 'task', label: '연계과제 B (후속)', start: 6, span: 5, m: { start: 16, span: 15 }, color: '#22a559', row: 'seq', milestones: ['P1', 'P2', 'P3'], trail: { span: 3, marks: ['P3', 'P4'] } },
       ],
     },
     {
@@ -55,15 +69,22 @@
       bars: [
         { kind: 'roadmap', label: '지게차 무인화 로드맵', start: 3, span: 3, mtrm: '지게차 mTRM', status: '진행중', owner: '최지게 책임',
           tasks: [['상세과제명#', 'P2', '확정', 3, 4, '최*훈']] },
-        { kind: 'task', label: '상세과제명#', start: 3, span: 4, color: '#22a559', milestones: ['P1', 'P2'], trail: { span: 3, marks: ['P3', 'P4'] }, linkFromNode: '1-2' },
+        { kind: 'task', label: '상세과제명#', start: 3, span: 4, color: '#22a559', milestones: ['P1', 'P2'] },
+        { kind: 'roadmap', label: '지게차 2차 로드맵', start: 9, span: 4, linkFromNode: '2-0', mtrm: '지게차 mTRM', status: '계획', owner: '최지게 책임',
+          tasks: [['지게차 2차 적용', 'P1', '작성중', 9, 3, '최*훈']] },
+        { kind: 'task', label: '지게차 2차 적용', start: 9, span: 3, color: '#22a559', milestones: ['P1'] },
       ],
     },
     {
       label: '#A',
       bars: [
-        { kind: 'roadmap', label: '#A 로드맵', start: 2, span: 10, mtrm: '#A mTRM', status: '진행중', owner: '이*영 책임',
+        { kind: 'roadmap', label: '#A 로드맵', row: 'r0', start: 2, span: 10, mtrm: '#A mTRM', status: '진행중', owner: '이*영 책임',
           tasks: [['상세과제명#', 'P3', '확정', 2, 7, '이*영']] },
-        { kind: 'task', label: '상세과제명#', start: 2, span: 7, prev: { span: 6 }, color: '#e8a33d', p4: true, milestones: ['P1', 'P2', 'P3'] },
+        { kind: 'task', label: '상세과제명#', start: 2, span: 7, prev: { span: 6 }, color: '#e8a33d', p4: true, milestones: ['P1', 'P2'] },
+        { kind: 'roadmap', label: '#A 2차 로드맵', row: 'r0', start: 14, span: 4, linkFromNode: '3-0', mtrm: '#A mTRM', status: '계획', owner: '이*영 책임',
+          tasks: [['#A 2차 적용', 'P1', '작성중', 14, 3, '이*영']] },
+        { kind: 'roadmap', label: '#A 3차 로드맵', row: 'r0', start: 20, span: 4, linkFromNode: '3-2', mtrm: '#A mTRM', status: '계획', owner: '이*영 책임',
+          tasks: [['#A 3차 적용', 'P1', '작성중', 20, 3, '이*영']] },
       ],
     },
     {
@@ -72,17 +93,28 @@
         { kind: 'roadmap', label: '로드맵 제목03', start: 9, span: 5, prev: { start: 10, span: 5 }, mtrm: '#B mTRM', status: '계획', owner: '이*영 책임',
           tasks: [['협동로봇 셀 표준화', 'P1', '작성중', 9, 3, '이*영'], ['비전 검사 AI 모델', 'P2', '확정', 10, 4, '김*수'], ['로봇 티칭 자동화', 'P1', '결재중', 11, 3, '박*호']] },
         { kind: 'task', label: '협동로봇 셀 표준화', start: 9, span: 3, color: '#22a559', milestones: ['P1', 'P2'] },
-        { kind: 'roadmap', label: '로드맵 제목05', start: 11, span: 5, linkFrom: true, mtrm: '#B mTRM', status: '계획', owner: '이*영 책임',
+        { kind: 'roadmap', label: '로드맵 제목04', start: 11, span: 4, linkFromNode: '4-0', mtrm: '#B mTRM', status: '계획', owner: '이*영 책임',
+          tasks: [['협동로봇 용접 셀', 'P1', '작성중', 11, 3, '이*영']] },
+        { kind: 'roadmap', label: '로드맵 제목05', start: 12, span: 5, linkFromNode: '4-0', mtrm: '#B mTRM', status: '계획', owner: '이*영 책임',
           tasks: [['로봇 셀 확대 적용', 'P1', '작성중', 12, 4, '최*훈']] },
         { kind: 'task', label: '로봇 셀 확대 적용', start: 12, span: 4, color: '#22a559', milestones: ['P1'] },
+        { kind: 'roadmap', label: '로드맵 제목07', start: 13, span: 4, linkFromNode: '4-0', mtrm: '#B mTRM', status: '계획', owner: '박*호 책임',
+          tasks: [['비전 라인 확장', 'P1', '작성중', 13, 3, '박*호']] },
+        { kind: 'roadmap', label: '로드맵 제목08', start: 14, span: 4, linkFromNode: '4-0', mtrm: '#B mTRM', status: '계획', owner: '김*수 책임',
+          tasks: [['AI 모델 이관', 'P1', '작성중', 14, 3, '김*수']] },
+        { kind: 'roadmap', label: '로드맵 제목09', start: 15, span: 4, linkFromNode: '4-0', mtrm: '#B mTRM', status: '계획', owner: '최*훈 책임',
+          tasks: [['통합 관제 연동', 'P1', '작성중', 15, 3, '최*훈']] },
       ],
     },
     {
       label: '도장',
       bars: [
-        { kind: 'roadmap', label: '도장 로봇 증설 로드맵', start: 3, span: 7, mtrm: '도장 mTRM', status: '진행중', owner: '이도장 책임',
+        { kind: 'roadmap', label: '도장 로봇 증설 로드맵', row: 'r0', start: 3, span: 5, mtrm: '도장 mTRM', status: '진행중', owner: '이도장 책임',
           tasks: [['도장 부스 개선', 'P3', '확정', 3, 4, '이*장'], ['실러 도포 자동화', 'P2', '결재중', 5, 4, '박*호']] },
-        { kind: 'task', label: '도장 품질 비전검사', start: 6, span: 5, color: '#22a559' },
+        { kind: 'roadmap', label: '도장 품질 로드맵', row: 'r1', start: 4, span: 5, mtrm: '도장 mTRM', status: '진행중', owner: '이도장 책임',
+          tasks: [['도장 품질 비전검사', 'P1', '작성중', 4, 4, '이*장']] },
+        { kind: 'roadmap', label: '도장 통합 로드맵', row: 'r2', start: 11, span: 5, linkFromNode: ['5-0', '5-1'], mtrm: '도장 mTRM', status: '계획', owner: '이도장 책임',
+          tasks: [['도장 통합 적용', 'P1', '작성중', 11, 4, '이*장']] },
       ],
     },
     {
@@ -126,18 +158,9 @@
         { kind: 'task', label: '작업자 보조 웨어러블', start: 7, span: 4, color: '#e8a33d', milestones: ['P1'] },
       ],
     },
-    {
-      label: '분과 미매핑',
-      unmapped: true,
-      bars: [
-        { kind: 'task', label: '협동로봇 안전 인증 대응', start: 3, span: 5, color: '#22a559', milestones: ['P1', 'P2'], row: 'um1' },
-        { kind: 'task', label: 'AI 품질 예측 PoC', start: 9, span: 4, color: '#e8a33d', milestones: ['P1'], row: 'um1' },
-        { kind: 'task', label: '저전력 센서 적용 검토', start: 5, span: 6, color: '#22a559', milestones: ['P1', 'P2', 'P3'], p4: true },
-      ],
-    },
   ];
 
-  // 하단 "과제 진행 단계" 가이드 — 근거: v3.dc.html rmPhaseGuide (2026-11-24)
+  // 하단 "과제 진행 단계" 가이드 — 근거: v3.dc.html rmPhaseGuide (2026-11-24, 12-01 변경 없음)
   var RM_PHASE_GUIDE = [
     { p: 'P1', title: '계획 일정 등록', desc: '계획 시작일정 · 완료일정 등록 (기간 막대 기준)' },
     { p: 'P2', title: '실적(계획) 시작일정 등록', desc: '실적 계획 시작일정 등록' },
@@ -165,5 +188,7 @@
       reg: '2026-09-16',
     },
     taskChangeRows: RM_TASK_CHANGE_ROWS,
+    // 헤더 업데이트일자 select 옵션 [값, 표시] — v3.dc.html rmUpdSelOptions(2026-12-01). 선택 시 업데이트 이력 팝업
+    updateDates: [['2021-10-19', '2021-10-19 15:30:25'], ['2021-07-02', '2021-07-02 10:12:08']],
   };
 })(window);
