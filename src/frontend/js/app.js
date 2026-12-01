@@ -154,6 +154,8 @@
     // ---- SCR-006 mTRM(통합로드맵) 간트 ----
     rmScale: 'quarter', // 분기/월 축 전환
     rmFilterStatus: '', // 로드맵 관리 상태값(메인 대시보드 KPI 카드 클릭 시 세팅) — 2026-12-01부터 차트 필터와 별개(소스 동일, 차트에 영향 없음)
+    rmQ: '', // 검색어 입력값 — 입력만으로는 차트에 적용되지 않음(12-01b)
+    rmAppQ: '', // "조회"/Enter로 적용된 검색어(차트 기준)
     rmPhase: '', // 진행상태 필터(''=전체, P1~P4): 상세과제 현재 단계 기준(2026-12-01)
     rmUpdSel: '', // 헤더 업데이트일자 select 값
     rmUpdHistOpen: false, // mTRM 업데이트 이력 팝업(업데이트일자 선택 시)
@@ -327,6 +329,15 @@
   // 실제 DOM(getBoundingClientRect)으로 측정한다. 좌표는 렌더 후에만 알 수 있으므로, 측정값이 이전과
   // 달라졌을 때만(JSON 비교) setState로 재렌더한다(달라지지 않았으면 무한 루프 없이 그대로 멈춤).
   var rmLinksRaf = null;
+
+  // SCR-006 조회: 기간(연도)과 검색어를 함께 적용. 조회 버튼과 검색어 Enter가 공유
+  // 근거: v3.dc.html onRoadmapSearch — 2025~2030 보정, 시작>종료면 종료=시작, 검색어는 trim(12-01b)
+  function rmApplySearch() {
+    var rmRg = global.PNDES.rmLayout.normalizeRange($('[data-action="rm-year-from"]').val(), $('[data-action="rm-year-to"]').val());
+    var q = String($('[data-action="rm-query"]').val() || '').trim();
+    setState({ rmFrom: rmRg.from, rmTo: rmRg.to, rmAppFrom: rmRg.from, rmAppTo: rmRg.to, rmAppQ: q, rmHover: null });
+    showToast('검색 기간 ' + rmRg.from + ' ~ ' + rmRg.to + '년이 적용되었습니다.');
+  }
   function measureRmLinks() {
     cancelAnimationFrame(rmLinksRaf);
     rmLinksRaf = requestAnimationFrame(function () {
@@ -1266,9 +1277,7 @@
           break;
         case 'rm-search': {
           // 근거: v3.dc.html onRoadmapSearch — 조회 버튼을 눌러야 기간 적용(2025~2030 보정, 시작>종료면 종료=시작)
-          var rmRg = global.PNDES.rmLayout.normalizeRange($('[data-action="rm-year-from"]').val(), $('[data-action="rm-year-to"]').val());
-          setState({ rmFrom: rmRg.from, rmTo: rmRg.to, rmAppFrom: rmRg.from, rmAppTo: rmRg.to, rmHover: null });
-          showToast('검색 기간 ' + rmRg.from + ' ~ ' + rmRg.to + '년이 적용되었습니다.');
+          rmApplySearch();
           break;
         }
         case 'rm-toggle-mtrm':
@@ -1638,6 +1647,13 @@
       setState({ weekSel: $(this).val() });
     });
 
+    // SCR-006 검색어: 입력값만 보관(재렌더 없음), Enter 시 조회와 동일하게 적용
+    $(document).on('input', '[data-action="rm-query"]', function () {
+      state.rmQ = $(this).val();
+    });
+    $(document).on('keydown', '[data-action="rm-query"]', function (e) {
+      if (e.key === 'Enter') { e.preventDefault(); rmApplySearch(); }
+    });
     // SCR-006 진행상태(P1~P4) 필터: 선택 즉시 적용(소스 동일)
     $(document).on('change', '[data-action="rm-filter-phase"]', function () {
       setState({ rmPhase: $(this).val(), rmHover: null });

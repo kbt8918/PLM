@@ -650,6 +650,9 @@ table.data-table.sticky-head thead tr:nth-child(2) th { position: sticky; top: 3
 .rm-year-range span { color: #9ca3af; }
 /* 기간 연도 드롭다운(2026-12-01, 소스 w-24) */
 .rm-year-select { border: 1px solid #d1d5db; border-radius: 4px; padding: 6px 8px; width: 96px; background: #fff; }
+/* 검색어 입력(2026-12-01b, 소스 w-56 = 224px) */
+.rm-query-input { border: 1px solid #d1d5db; border-radius: 4px; padding: 6px 8px; width: 224px; }
+.rm-query-input:focus { outline: none; border-color: #3b82f6; }
 .rm-fchecks { display: flex; align-items: center; gap: 16px; padding: 8px 16px; }
 .rm-checkbox { display: flex; align-items: center; gap: 6px; color: #374151; white-space: nowrap; cursor: pointer; }
 .rm-checkbox input { width: 14px; height: 14px; }

@@ -905,17 +905,22 @@
     );
   }
 
+  // 차트 노출 필터 묶음 — 검색어는 "조회"/Enter로 적용된 값(rmAppQ)만 사용
+  function rmFilters(state, range) {
+    return {
+      q: state.rmAppQ || '', phase: state.rmPhase || '',
+      showMtrm: state.rmShowMtrm !== false, showTask: state.rmShowTask !== false,
+      range: range, prevVer: state.rmVer === 0,
+    };
+  }
+
   function renderRmLaneBar(lane, laneIdx, barIdx, rowNo, range, state) {
     var bar = lane.bars[barIdx];
     var b = rmResolveBar(bar, state.rmVer === 0);
     var isRoadmap = b.kind === 'roadmap';
-    // 2026-12-01 노출 규칙: 상세과제는 같은 분과 로드맵에 연계된 것만 + 진행상태(현재 단계) 필터
-    var show = isRoadmap
-      ? (state.rmShowMtrm !== false)
-      : (state.rmShowTask !== false && RML.isLinkedTask(lane, bar) && RML.passesPhaseFilter(bar, state.rmPhase || ''));
-    if (!show) return '';
+    // 노출 판정(AND): 검색어(12-01b) + 연계 상세과제·진행상태(12-01) + 체크박스 + 조회 기간 — RML.isBarShown
+    if (!RML.isBarShown(lane, barIdx, rmFilters(state, range))) return '';
     var pos = RML.placeInRange(b, range);
-    if (!pos.visible) return '';
 
     var compact = !isRoadmap && RML.isCompact(lane.bars, barIdx);
     var left = RML.leftPhases(bar);
@@ -961,7 +966,8 @@
   }
 
   function renderRmLane(lane, laneIdx, range, cells, state) {
-    if (!RML.isMappedLane(lane)) return ''; // 분과 없는 로드맵·상세과제는 노출하지 않음(2026-12-01)
+    // 분과 없는 행(12-01), 표시할 막대가 하나도 없는 행(12-01b, 검색 결과 없음 포함)은 제거
+    if (!RML.isLaneShown(lane, rmFilters(state, range))) return '';
     var rows = RML.assignRows(lane.bars);
     var barsHtml = lane.bars.map(function (bar, barIdx) {
       return renderRmLaneBar(lane, laneIdx, barIdx, rows[barIdx], range, state);
@@ -1239,6 +1245,10 @@
             '<span>~</span>' +
             rmYearSelectHtml('rm-year-to', state.rmTo != null ? state.rmTo : 2030) +
           '</div></div>' +
+          // 검색어(12-01b): 분과·로드맵·상세과제명 부분일치, Enter 또는 조회 버튼으로 적용
+          '<div class="rm-fgroup"><span class="rm-flabel">검색어</span><span class="rm-fcontrol">' +
+            '<input type="text" class="rm-query-input" data-action="rm-query" value="' + esc(state.rmQ || '') + '" placeholder="로드맵 · 상세과제 · 분과명 입력" />' +
+          '</span></div>' +
           '<div class="rm-fchecks">' +
             '<label class="rm-checkbox"><input type="checkbox" data-action="rm-toggle-mtrm"' + (state.rmShowMtrm !== false ? ' checked' : '') + ' />mTRM</label>' +
             '<label class="rm-checkbox"><input type="checkbox" data-action="rm-toggle-task"' + (state.rmShowTask !== false ? ' checked' : '') + ' />기술과제</label>' +

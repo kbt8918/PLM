@@ -171,3 +171,66 @@ test('케이스5 여러 부모→1자식: 부모 오른쪽 끝 → 자식 앞 16
   assert.equal(lk.d, 'M 200 20 H 284 V 70 H 300');
   assert.deepEqual([lk.cx, lk.cy], [300, 70]);
 });
+
+// ---------------- 검색어 조회 (CHANGES_2026-12-01b) ----------------
+const ALL = { q: '', phase: '', showMtrm: true, showTask: true, range: L.normalizeRange(2025, 2030), prevVer: false };
+const shownLabels = (lane, f) => lane.bars.filter((b, i) => L.isBarShown(lane, i, f)).map((b) => b.label);
+const shownLanes = (f) => LANES.filter((l) => L.isLaneShown(l, f)).map((l) => l.label);
+
+test('검색어 정규화: trim + 소문자, 빈 검색어는 전체 통과', () => {
+  assert.equal(L.normalizeQuery('  AGV '), 'agv');
+  assert.equal(L.normalizeQuery(null), '');
+  const lane = laneOf('물류');
+  assert.ok(lane.bars.every((b, i) => L.matchesQuery(lane, i, '   ')));
+});
+
+test('분과명 일치: 그 분과의 로드맵·연계 상세과제 전부', () => {
+  const f = Object.assign({}, ALL, { q: '지게' });
+  assert.deepEqual(shownLanes(f), ['물류', '지게차']); // 물류는 "무인지게차…" 과제명이 일치
+  assert.deepEqual(shownLabels(laneOf('지게차'), f), ['지게차 무인화 로드맵', '상세과제명#', '지게차 2차 로드맵', '지게차 2차 적용']);
+});
+
+test('로드맵 이름 일치: 그 로드맵 + 연계 상세과제', () => {
+  const f = Object.assign({}, ALL, { q: '로드맵 제목02' });
+  assert.deepEqual(shownLanes(f), ['물류']);
+  assert.deepEqual(shownLabels(laneOf('물류'), f), ['로드맵 제목02', '무인지게차 자율주행 경로 최적화', 'AMR 부품 공급 자동화']);
+});
+
+test('연계 상세과제 이름 일치: 그 로드맵 + 일치한 상세과제만', () => {
+  const f = Object.assign({}, ALL, { q: 'amr' }); // 대소문자 무시
+  assert.deepEqual(shownLanes(f), ['물류']);
+  assert.deepEqual(shownLabels(laneOf('물류'), f), ['로드맵 제목02', 'AMR 부품 공급 자동화']);
+});
+
+test('상세과제 이름 일치: 그 상세과제 + 연계된 로드맵', () => {
+  const f = Object.assign({}, ALL, { q: '코봇 체결' });
+  assert.deepEqual(shownLanes(f), ['조립']);
+  assert.deepEqual(shownLabels(laneOf('조립'), f), ['조립 자동화 로드맵', '코봇 체결 자동화']);
+});
+
+test('결과 없는 분과 행 제거, 일치 없으면 0행, 빈 검색어는 전체(11행)', () => {
+  assert.deepEqual(shownLanes(Object.assign({}, ALL, { q: '없는검색어xyz' })), []);
+  assert.equal(shownLanes(ALL).length, 11);
+});
+
+test('다른 필터와 AND: 진행상태 / 체크박스 / 기간', () => {
+  const lane = laneOf('물류');
+  // 로드맵 제목02 검색 + P3 → 로드맵 + P3 과제만
+  assert.deepEqual(shownLabels(lane, Object.assign({}, ALL, { q: '로드맵 제목02', phase: 'P3' })), ['로드맵 제목02', 'AMR 부품 공급 자동화']);
+  // mTRM 체크 해제 → 검색 일치 과제만, 과제 없는 분과(도장 등)는 행 제거
+  const noMtrm = Object.assign({}, ALL, { showMtrm: false });
+  assert.deepEqual(shownLabels(lane, Object.assign({}, noMtrm, { q: 'amr' })), ['AMR 부품 공급 자동화']);
+  assert.ok(!shownLanes(noMtrm).includes('도장'));
+  // 기간 2029~2030: 해당 기간 막대가 있는 #A(3차 2029-10~), #B(제목09 ~2029-06)만 남고 나머지 행 제거
+  assert.deepEqual(shownLanes(Object.assign({}, ALL, { range: L.normalizeRange(2029, 2030) })), ['#A', '#B']);
+  // 기간 2028: #A 3차(2029-10~)는 빠지고 2차만
+  assert.deepEqual(shownLabels(laneOf('#A'), Object.assign({}, ALL, { q: '#A', range: L.normalizeRange(2028, 2028) })), ['#A 2차 로드맵']);
+});
+
+test('이전 버전(Ver.0)은 prev 기간으로 기간 판정', () => {
+  const lane = laneOf('물류'); // 로드맵 제목02: 현재 start 8(2026-10~), prev start 9(2027-01~)
+  const idx = lane.bars.findIndex((b) => b.label === '로드맵 제목02');
+  const r2026 = L.normalizeRange(2026, 2026);
+  assert.equal(L.isBarShown(lane, idx, Object.assign({}, ALL, { range: r2026 })), true);
+  assert.equal(L.isBarShown(lane, idx, Object.assign({}, ALL, { range: r2026, prevVer: true })), false);
+});

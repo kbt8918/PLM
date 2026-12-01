@@ -106,6 +106,45 @@
     if (bar.p4) return false;
     return currentPhase(bar) === phase;
   }
+  // ---- 2026-12-01b 검색어 조회 — 근거: v3.dc.html show 조건(rmAppQ), CHANGES_2026-12-01b.md ----
+  // 검색어 정규화: 앞뒤 공백 제거 + 소문자(대소문자 무시)
+  function normalizeQuery(q) { return String(q == null ? '' : q).trim().toLowerCase(); }
+  // 검색 일치: 빈 검색어는 전체 통과. 부분 일치.
+  //  - 분과명 일치: 그 분과의 모든 막대
+  //  - 로드맵: 자기 이름 또는 연계 상세과제(tasks) 이름이 일치
+  //  - 상세과제: 자기 이름 일치, 또는 이름이 일치하는 로드맵에 연계됨
+  function matchesQuery(lane, barIdx, q) {
+    var Q = normalizeQuery(q);
+    if (!Q) return true;
+    var m = function (s) { return String(s || '').toLowerCase().indexOf(Q) !== -1; };
+    if (m(lane.label)) return true;
+    var b = lane.bars[barIdx];
+    if (b.kind === 'roadmap') return m(b.label) || (b.tasks || []).some(function (t) { return m(t[0]); });
+    return m(b.label) || lane.bars.some(function (r) {
+      return r.kind === 'roadmap' && m(r.label) && (r.tasks || []).some(function (t) { return t[0] === b.label; });
+    });
+  }
+
+  // 막대 노출 종합 판정(AND): 검색어 + 연계 상세과제 + 체크박스(mTRM/기술과제) + 진행상태 + 조회 기간.
+  // filters: { q, phase, showMtrm, showTask, range, prevVer }. prevVer면 이전 버전(prev) 기간으로 기간 판정
+  function isBarShown(lane, barIdx, filters) {
+    var f = filters || {};
+    var bar = lane.bars[barIdx];
+    if (!matchesQuery(lane, barIdx, f.q)) return false;
+    if (bar.kind === 'roadmap') {
+      if (f.showMtrm === false) return false;
+    } else {
+      if (f.showTask === false || !isLinkedTask(lane, bar) || !passesPhaseFilter(bar, f.phase || '')) return false;
+    }
+    var period = (f.prevVer && bar.prev) ? Object.assign({}, bar, bar.prev) : bar;
+    return placeInRange(period, f.range || normalizeRange()).visible;
+  }
+  // 분과 행 노출: 분과가 있고, 표시할 막대가 하나 이상(검색 결과 없음 등 빈 행은 제거)
+  function isLaneShown(lane, filters) {
+    if (!isMappedLane(lane)) return false;
+    return lane.bars.some(function (b, i) { return isBarShown(lane, i, filters); });
+  }
+
   // 로드맵 hover 팝업 연계과제: 차트에 막대가 있는 과제만, 단계는 막대의 현재 단계.
   // idx = 원본 tasks 배열 인덱스(과제 클릭 시 상세 팝업 연결용)
   function hoverTasks(lane, roadmap) {
@@ -226,6 +265,7 @@
     phaseState: phaseState, taskBarColor: taskBarColor,
     isMappedLane: isMappedLane, isLinkedTask: isLinkedTask, passesPhaseFilter: passesPhaseFilter, hoverTasks: hoverTasks,
     parentNodes: parentNodes, linkPairs: linkPairs, linkPath: linkPath,
+    normalizeQuery: normalizeQuery, matchesQuery: matchesQuery, isBarShown: isBarShown, isLaneShown: isLaneShown,
   };
 
   global.PNDES = global.PNDES || {};
