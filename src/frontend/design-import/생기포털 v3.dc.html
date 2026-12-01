@@ -2065,6 +2065,10 @@
                 </select>
               </div>
             </div>
+            <div class="flex items-stretch border-r border-gray-300">
+              <span class="flex items-center bg-[#eef0f3] text-gray-700 font-bold px-6 border-r border-gray-300 whitespace-nowrap">검색어</span>
+              <span class="flex items-center px-3 py-2"><input type="text" value="{{ rmQVal }}" onChange="{{ rmOnQ }}" onKeyDown="{{ rmOnQKey }}" placeholder="로드맵 · 상세과제 · 분과명 입력" class="border border-gray-300 rounded px-2 py-1.5 w-56 focus:outline-none focus:border-blue-500" /></span>
+            </div>
             <div class="flex items-center gap-4 px-4 py-2">
             <label class="flex items-center gap-1.5 text-gray-700 whitespace-nowrap"><input type="checkbox" checked="{{ rmShowMtrm }}" onChange="{{ rmToggleMtrm }}" class="w-3.5 h-3.5" />mTRM</label>
             <label class="flex items-center gap-1.5 text-gray-700 whitespace-nowrap"><input type="checkbox" checked="{{ rmShowTask }}" onChange="{{ rmToggleTask }}" class="w-3.5 h-3.5" />기술과제</label>
@@ -7160,7 +7164,7 @@ class Component extends DCLogic {
     }
   };
   gotoWireframe = () => this.setState({ activeView: 'wireframe' });
-  onRoadmapSearch = () => { const yr = (v, d) => parseInt(String(v || '').slice(0, 4), 10) || d; const f = Math.min(2030, Math.max(2025, yr(this.state.rmFrom, 2025))); const t = Math.min(2030, Math.max(f, yr(this.state.rmTo, 2030))); this.setState({ rmAppFrom: f, rmAppTo: t, rmFrom: String(f), rmTo: String(t) }); this.showToast(`검색 기간 ${f} ~ ${t}년이 적용되었습니다.`); };
+  onRoadmapSearch = () => { const yr = (v, d) => parseInt(String(v || '').slice(0, 4), 10) || d; const f = Math.min(2030, Math.max(2025, yr(this.state.rmFrom, 2025))); const t = Math.min(2030, Math.max(f, yr(this.state.rmTo, 2030))); this.setState({ rmAppFrom: f, rmAppTo: t, rmAppQ: String(this.state.rmQ || '').trim(), rmFrom: String(f), rmTo: String(t) }); this.showToast(`검색 기간 ${f} ~ ${t}년이 적용되었습니다.`); };
   setRoadmapFilter = (field, value) => this.setState(s => ({ roadmapFilter: { ...s.roadmapFilter, [field]: value } }));
   onRoadmapHistory = (name) => this.showToast(`[${name}] 개정 이력을 확인합니다.`);
 
@@ -8109,6 +8113,9 @@ class Component extends DCLogic {
       rmYears: RM_YEARS.slice(this.rmRange().from - 2025, this.rmRange().to - 2024),
       rmFrom: String(this.state.rmFrom ?? '2025').slice(0, 4),
       rmPhaseSel: this.state.rmPhase || '',
+      rmQVal: this.state.rmQ || '',
+      rmOnQ: (e) => this.setState({ rmQ: e.target.value }),
+      rmOnQKey: (e) => { if (e.key === 'Enter') this.onRoadmapSearch(); },
       rmOnPhase: (e) => this.setState({ rmPhase: e.target.value }), rmTo: String(this.state.rmTo ?? '2030').slice(0, 4),
       rmOnFrom: (e) => this.setState({ rmFrom: e.target.value }),
       rmOnTo: (e) => this.setState({ rmTo: e.target.value }),
@@ -8264,7 +8271,8 @@ class Component extends DCLogic {
           const isRoadmap = b.kind === 'roadmap';
           const phaseTitle = { P1: 'P1 · 계획 시작·완료일정 등록', P2: 'P2 · 실적(계획) 시작일정 등록', P3: 'P3 · 실적(완료) 일정 등록', P4: 'P4 · 양산 적용 계획 체크' };
           return {
-            show: (isRoadmap || lane.bars.some(r => r.kind === 'roadmap' && (r.tasks || []).some(t => t[0] === b0.label))) && (isRoadmap ? this.state.rmShowMtrm !== false : (this.state.rmShowTask !== false && (!this.state.rmPhase || (b.p4 && this.state.rmPhase === 'P4') || (!(b.p4 && this.state.rmPhase !== 'P4') && doneOf(b0).slice(-1)[0] === this.state.rmPhase)))) && (() => { const R = this.rmRange(); const s = (b.m ? b.m.start : (b.start - 1) * 3 + 1) - R.off; const l = b.m ? b.m.span : b.span * 3; return s + l > 1 && s <= R.N; })(),
+            show: (() => { const Q = String(this.state.rmAppQ || '').trim().toLowerCase(); if (!Q) return true; const m = (s) => String(s || '').toLowerCase().includes(Q); if (m(lane.label)) return true; if (isRoadmap) return m(b0.label) || (b0.tasks || []).some(t => m(t[0])); return m(b0.label) || lane.bars.some(r => r.kind === 'roadmap' && m(r.label) && (r.tasks || []).some(t => t[0] === b0.label)); })() &&
+              (isRoadmap || lane.bars.some(r => r.kind === 'roadmap' && (r.tasks || []).some(t => t[0] === b0.label))) && (isRoadmap ? this.state.rmShowMtrm !== false : (this.state.rmShowTask !== false && (!this.state.rmPhase || (b.p4 && this.state.rmPhase === 'P4') || (!(b.p4 && this.state.rmPhase !== 'P4') && doneOf(b0).slice(-1)[0] === this.state.rmPhase)))) && (() => { const R = this.rmRange(); const s = (b.m ? b.m.start : (b.start - 1) * 3 + 1) - R.off; const l = b.m ? b.m.span : b.span * 3; return s + l > 1 && s <= R.N; })(),
             diffStyle: changed ? { outline: '2px dashed #d97706', outlineOffset: '3px', borderRadius: '12px' } : {},
             label: b.label,
             showTitleAbove: !isRoadmap,
@@ -8302,7 +8310,7 @@ class Component extends DCLogic {
             trailMarks: rightOf(b).map(m => ({ label: m, title: `${phaseTitle[m] || m}${stOf(m) === 'g' ? '' : stOf(m) === 'y' ? ' (미등록·지연)' : ' (예정)'}`, dCls: dCls(stOf(m)), tCls: tCls(stOf(m)) })),
           };
         }),
-      })),
+      })).filter(l => l.bars.some(b => b.show)),
       rmTodayStyle: (() => { const R = this.rmRange(); const f = (22.75 - R.off) / 72; return f < 0 || f > R.N / 72 ? { display: 'none' } : { left: `calc(120px + (100% - 120px) * ${f.toFixed(4)})` }; })(),
       isRoadmapMgmt: activeView === 'roadmap-mgmt',
       isRoadmapChart: activeView === 'roadmap-chart',
