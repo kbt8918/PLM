@@ -1231,7 +1231,6 @@
             '<span class="rm-pill"><span class="rm-pill-label">업데이트일자</span><span class="rm-pill-select-wrap"><select class="rm-pill-select rm-upd-select" data-action="rm-upd-select">' +
               RM.updateDates.map(function (o) { return '<option value="' + esc(o[0]) + '"' + ((state.rmUpdSel || RM.updateDates[0][0]) === o[0] ? ' selected' : '') + '>' + esc(o[1]) + '</option>'; }).join('') +
             '</select></span></span>' +
-            '<span class="rm-pill"><span class="rm-pill-label">버전</span><select class="rm-pill-select" data-action="rm-set-ver"><option value="1"' + (ver === 1 ? ' selected' : '') + '>Ver. 1 (현재)</option><option value="0"' + (ver === 0 ? ' selected' : '') + '>Ver. 0 (2021-07-02)</option></select></span>' +
           '</div>' +
         '</div>' +
         verBanner +
